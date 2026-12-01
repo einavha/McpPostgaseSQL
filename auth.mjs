@@ -42,6 +42,29 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
   });
   provider.proxy = origin.startsWith("https:");
 
+  // Only log known provider outcomes. OAuth requests and errors can contain secrets.
+  const knownFailures = new Set([
+    "client not found", "invalid secret provided", "no client authentication mechanism provided",
+    "client authentication must only be provided using one mechanism",
+    "the provided authentication mechanism does not match the registered client authentication method",
+    "authorization code not found", "authorization code is expired", "authorization code redirect_uri mismatch",
+    "code_verifier must be provided", "code_verifier does not match code_challenge",
+  ]);
+  const errorCodes = new Set(["invalid_client", "invalid_grant", "invalid_request", "invalid_scope",
+    "invalid_target", "invalid_redirect_uri", "access_denied", "server_error"]);
+  for (const stage of ["authorization", "grant"]) {
+    provider.on(stage + ".error", (_ctx, error) => {
+      const reason = [error.error_detail, error.error_description].find(value => knownFailures.has(value));
+      console.warn("OAuth", stage, errorCodes.has(error.error) ? error.error : "failed", reason ?? "");
+    });
+  }
+  provider.on("authorization.success", () => console.info("OAuth authorization code issued"));
+  provider.on("grant.success", ctx => {
+    const token = ctx.oidc.entities.AccessToken;
+    console.info("OAuth token issued", { databaseRead: token?.scopes.has(scope) === true, audienceMatches: token?.aud === resource });
+  });
+  provider.on("server_error", () => console.error("OAuth provider internal error"));
+
   app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"], (_req, res) => {
     res.json({ resource, authorization_servers: [origin], scopes_supported: [scope],
       bearer_methods_supported: ["header"], resource_name: "StarSchool PostgreSQL" });

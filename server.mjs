@@ -49,6 +49,10 @@ app.use("/mcp", (req, res, next) => {
   next();
 }, authorize);
 app.post("/mcp", express.json({ limit: "96kb" }), async (req, res) => {
+  const method = req.body?.method;
+  if (method === "initialize" || method === "tools/list") {
+    res.on("finish", () => console.info("MCP", method, res.statusCode));
+  }
   const server = new McpServer({ name: "starschool-postgresql", version: "1.0.0" });
   const policy = {
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
