@@ -732,3 +732,9 @@ Contributors and AI agents should read the [product specification](SPEC.md) firs
    ```bash
    uv run postgres-mcp "postgres://user:password@localhost:5432/dbname"
    ```
+
+## StarSchool deployment
+
+The StarSchool service uses `Dockerfile.starschool` and exposes only the authenticated gateway on port 8080 at `/mcp`. The gateway starts the upstream worker over stdio in restricted mode. StarSchool checks the current admin account for every request. The previous `query_postgres` and `list_columns` tools remain available alongside the upstream tools.
+
+Keep the existing `MCP_PUBLIC_ORIGIN`, `MCP_CHATGPT_CALLBACK`, `MCP_CLIENT_SECRET`, `MCP_DATABASE_URL` and `MCP_ADMIN_TOKENS` settings. Use a read-only PostgreSQL login. Mount the database CA at the path specified by `sslrootcert`. Persist `MCP_STATE_DIR` (default `/var/data/starschool-mcp`) in a private volume writable by UID 10001. The directory contains OAuth signing keys, grants and sessions. The ChatGPT OAuth client ID is `starschool-chatgpt`.
