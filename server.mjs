@@ -6,6 +6,7 @@ import { configureAuth, scope } from "./auth.mjs";
 import { openDatabase, readRows, schemaQuery } from "./database.mjs";
 import { adminTokens } from "./tokens.mjs";
 import { connectUpstream } from "./upstream.mjs";
+import { registerWriteTools } from "./write-tools.mjs";
 
 function required(name) {
   const value = process.env[name]?.trim();
@@ -54,6 +55,7 @@ app.post("/mcp", express.json({ limit: "96kb" }), async (req, res) => {
     res.on("finish", () => console.info("MCP", method, res.statusCode));
   }
   const server = new McpServer({ name: "starschool-postgresql", version: "1.0.0" });
+  registerWriteTools(server, db, res.locals, publicUrl.origin + "/.well-known/oauth-protected-resource/mcp");
   const policy = {
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
     _meta: { securitySchemes: [{ type: "oauth2", scopes: [scope] }] },

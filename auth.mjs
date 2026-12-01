@@ -6,6 +6,8 @@ import { isAdmin } from "./database.mjs";
 import { openOAuthStore } from "./store.mjs";
 
 export const scope = "database.read";
+export const writeScope = "database.write";
+const databaseScopes = [scope, writeScope];
 const clientId = "starschool-chatgpt";
 
 export function configureAuth(app, { origin, callback, clientSecret, stateDirectory, db, tokens }) {
@@ -30,7 +32,7 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
         useGrantedResource: () => true,
         getResourceServerInfo(_ctx, requested) {
           if (requested !== resource) throw new errors.InvalidTarget();
-          return { scope, audience: resource, accessTokenTTL: 900 };
+          return { scope: databaseScopes.join(" "), audience: resource, accessTokenTTL: 900 };
         },
       },
     },
@@ -66,7 +68,7 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
   provider.on("server_error", () => console.error("OAuth provider internal error"));
 
   app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"], (_req, res) => {
-    res.json({ resource, authorization_servers: [origin], scopes_supported: [scope],
+    res.json({ resource, authorization_servers: [origin], scopes_supported: databaseScopes,
       bearer_methods_supported: ["header"], resource_name: "StarSchool PostgreSQL" });
   });
   const connect = "/connect/:uid";
@@ -75,18 +77,20 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
       "Content-Security-Policy": `default-src 'none'; form-action 'self' ${new URL(callback).origin}; frame-ancestors 'none'; base-uri 'none'` });
     next();
   });
-  function page(res, login, denied = false) {
+  function page(res, details, denied = false) {
+    const login = details.prompt.name === "login";
+    const write = details.params.scope?.split(" ").includes(writeScope);
+    const access = write ? "read, insert, update, and delete rows in" : "read";
     res.status(denied ? 403 : 200).type("html").send(`<!doctype html><html lang="en">
       <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>Connect ChatGPT to StarSchool</title><main><h1>Connect ChatGPT to StarSchool</h1>
-      <p>Allow ChatGPT to read the StarSchool PostgreSQL database with your admin access.</p>
+      <p>Allow ChatGPT to ${access} the StarSchool PostgreSQL database with your admin access.</p>
       ${denied ? "<p>The token is invalid or this account lacks admin access.</p>" : ""}
       <form method="post">${login ? '<label>Admin secret token <input type="password" name="token" autocomplete="off" required autofocus></label>' : ""}
-      <button type="submit">${login ? "Continue" : "Allow read access"}</button></form></main></html>`);
+      <button type="submit">${login ? "Continue" : write ? "Allow read and write access" : "Allow read access"}</button></form></main></html>`);
   }
   app.get(connect, async (req, res) => {
-    const { prompt } = await provider.interactionDetails(req, res);
-    page(res, prompt.name === "login");
+    page(res, await provider.interactionDetails(req, res));
   });
   const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
   app.post(connect, limiter, express.urlencoded({ extended: false, limit: "2kb" }), async (req, res) => {
@@ -95,7 +99,7 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
     if (details.prompt.name === "login") {
       const key = digest(typeof req.body?.token === "string" ? req.body.token : "");
       const id = tokens.get(key);
-      if (!id || !await isAdmin(db, id)) return page(res, true, true);
+      if (!id || !await isAdmin(db, id)) return page(res, details, true);
       return provider.interactionFinished(req, res, { login: { accountId: key } }, { mergeWithLastSubmission: false });
     }
     if (details.prompt.name !== "consent") return res.sendStatus(400);
@@ -115,11 +119,14 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
     } else if (bearer) {
       const token = await provider.AccessToken.find(bearer);
       if (token?.aud === resource && token.clientId === clientId && token.scopes.has(scope)
-          && await provider.Grant.find(token.grantId)) key = token.accountId;
+          && await provider.Grant.find(token.grantId)) {
+        key = token.accountId;
+        res.locals.canWrite = token.scopes.has(writeScope);
+      }
     }
     const id = tokens.get(key);
     if (!id) {
-      res.set("WWW-Authenticate", `Bearer resource_metadata="${discovery}", scope="${scope}"`);
+      res.set("WWW-Authenticate", `Bearer resource_metadata="${discovery}", scope="${databaseScopes.join(" ")}"`);
       return res.sendStatus(401);
     }
     if (!await isAdmin(db, id)) return res.sendStatus(403);
