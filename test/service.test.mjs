@@ -91,6 +91,8 @@ test("secret-token linking, read-only queries and live admin revocation", {
     let response = await browser(url);
     if (response.status === 200) {
       assert.match(url.pathname, /^\/connect\//);
+      // Browsers need this policy to include Origin on the same-origin HTML form POST.
+      assert.equal(response.headers.get("referrer-policy"), "same-origin");
       const login = (await response.text()).includes('name="token"');
       if (login) assert.equal((await browser(url, { token: member })).status, 403);
       response = await browser(url, login ? { token: secret } : {});

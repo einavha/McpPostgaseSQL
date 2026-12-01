@@ -48,7 +48,7 @@ export function configureAuth(app, { origin, callback, clientSecret, stateDirect
   });
   const connect = "/connect/:uid";
   app.use(connect, (_req, res, next) => {
-    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "same-origin",
       "Content-Security-Policy": `default-src 'none'; form-action 'self' ${new URL(callback).origin}; frame-ancestors 'none'; base-uri 'none'` });
     next();
   });
